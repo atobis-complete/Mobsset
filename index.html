@@ -34,7 +34,7 @@
       transition: 0.2s;
     }
     h1, h2, h3, button { font-family: 'Cairo', sans-serif; }
-    .container { max-width: 1100px; margin: auto; }
+    .container { max-width: 1120px; margin: auto; }
     header {
       display: flex; justify-content: space-between; align-items: center;
       background: var(--card); border: 1px solid var(--border);
@@ -46,6 +46,7 @@
       font-family: inherit; border-radius: 10px; border: 1px solid var(--border);
       padding: 8px 12px; background: var(--bg); color: var(--text); font-size: 14px;
     }
+    input[type="number"] { width: 95px; }
     button { cursor: pointer; font-weight: 700; }
     .btn-primary { background: var(--primary); color: #fff; border: none; }
     body.dark .btn-primary { color: #0F172A; }
@@ -56,7 +57,7 @@
     .grid { display: grid; grid-template-columns: 1fr; gap: 16px; }
     @media (min-width: 850px) { .grid { grid-template-columns: 1fr 1fr; } }
     .box {
-      white-space: pre-wrap; line-height: 1.8; max-height: 420px;
+      white-space: pre-wrap; line-height: 1.85; max-height: 450px;
       overflow-y: auto; background: var(--bg); padding: 14px;
       border-radius: 12px; border: 1px solid var(--border); margin-top: 10px;
     }
@@ -66,6 +67,7 @@
       display: flex; justify-content: space-between; align-items: center; gap: 8px;
     }
     .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 12px; }
+    .hint { font-size: 12.5px; color: var(--muted); }
   </style>
 </head>
 <body>
@@ -86,25 +88,39 @@
     <div class="panel">
       <h3>1. مفتاح Gemini API (يتحفظ في متصفحك فقط)</h3>
       <div class="row">
-        <input type="password" id="apiKeyInput" placeholder="ألصق مفتاح AIza..." style="flex:1; min-width:220px;" />
+        <input type="password" id="apiKeyInput" placeholder="ألصق مفتاح AIza أو AQ..." style="flex:1; min-width:220px;" />
         <button id="saveKeyBtn" class="btn-primary">حفظ المفتاح</button>
         <span id="keyStatus" style="color:var(--accent); font-size:13px;"></span>
       </div>
     </div>
 
     <div class="panel">
-      <h3>2. ارفع ملف PDF واختر طريقة الشرح</h3>
+      <h3>2. ارفع ملف PDF واختر الصفحات وطريقة الشرح</h3>
       <div class="row">
         <input type="file" id="pdfInput" accept="application/pdf" />
+        <span id="pageInfo" class="hint"></span>
+      </div>
+
+      <div class="row">
+        <label for="fromPage">من صفحة:</label>
+        <input type="number" id="fromPage" min="1" value="1" />
+        <label for="toPage">إلى صفحة:</label>
+        <input type="number" id="toPage" min="1" value="10" />
+        <span class="hint">للكتب الكبيرة (300–400 صفحة) اختر نطاق صفحات مثل 1 إلى 15 أو 20، وسيتم تقسيمها تلقائياً.</span>
+      </div>
+
+      <div class="row">
         <select id="modeSelect">
           <option value="merge_qa">دمج السؤال والجواب في شرح مترابط</option>
           <option value="simple">شرح مبسط ومنظم</option>
           <option value="exam">زتونة الامتحان وأهم النقاط</option>
         </select>
         <select id="styleSelect">
+          <option value="عربي وإنجليزي معاً (اشرح بالعربي ثم أضف الترجمة أو الشرح الإنجليزي بوضوح)">عربي + إنجليزي معاً</option>
           <option value="عامية مصرية بسيطة">بالعامية المصرية</option>
           <option value="عربية فصحى سهلة">بالفصحى السهلة</option>
           <option value="نقاط مختصرة">نقاط مختصرة</option>
+          <option value="إنجليزي مبسط">باللغة الإنجليزية فقط</option>
         </select>
         <button id="processBtn" class="btn-primary">اشرح الآن</button>
       </div>
@@ -113,7 +129,7 @@
 
     <div class="grid">
       <div class="panel">
-        <h3>النص المستخرج من الـ PDF</h3>
+        <h3>النص المستخرج من الصفحات المختارة</h3>
         <div id="rawText" class="box">ارفع ملف PDF ليظهر النص هنا...</div>
       </div>
       <div class="panel">
@@ -138,6 +154,9 @@
     const historyPanel = document.getElementById("historyPanel");
     const historyItems = document.getElementById("historyItems");
     const pdfInput = document.getElementById("pdfInput");
+    const pageInfo = document.getElementById("pageInfo");
+    const fromPageInput = document.getElementById("fromPage");
+    const toPageInput = document.getElementById("toPage");
     const modeSelect = document.getElementById("modeSelect");
     const styleSelect = document.getElementById("styleSelect");
     const processBtn = document.getElementById("processBtn");
@@ -146,6 +165,8 @@
     const aiResultEl = document.getElementById("aiResult");
     const copyResultBtn = document.getElementById("copyResultBtn");
 
+    let pdfDoc = null;
+    let totalPages = 0;
     let extractedText = "";
     let currentFileName = "";
 
@@ -210,38 +231,90 @@
       localStorage.setItem("mobasset_history", JSON.stringify(list.slice(0, 15)));
     }
 
+    async function extractRangeText(startP, endP) {
+      if (!pdfDoc) return "";
+      let text = "";
+      for (let i = startP; i <= endP; i++) {
+        const page = await pdfDoc.getPage(i);
+        const content = await page.getTextContent();
+        const pageText = content.items.map((it) => it.str).join(" ");
+        text += `
+--- صفحة ${i} ---
+${pageText}`;
+      }
+      return text.trim();
+    }
+
+    async function updateDisplayedRange() {
+      if (!pdfDoc) return;
+      let startP = parseInt(fromPageInput.value, 10) || 1;
+      let endP = parseInt(toPageInput.value, 10) || totalPages;
+      startP = Math.max(1, Math.min(startP, totalPages));
+      endP = Math.max(startP, Math.min(endP, totalPages));
+      fromPageInput.value = startP;
+      toPageInput.value = endP;
+
+      statusText.textContent = `جاري استخراج النص من صفحة ${startP} إلى ${endP}...`;
+      extractedText = await extractRangeText(startP, endP);
+      rawTextEl.textContent = extractedText || "الصفحات المختارة صور فقط بدون نص قابل للنسخ.";
+      statusText.textContent = `تم استخراج الصفحات من ${startP} إلى ${endP} (من أصل ${totalPages} صفحة).`;
+    }
+
     pdfInput.onchange = async (e) => {
       const file = e.target.files[0];
       if (!file) return;
       currentFileName = file.name;
-      statusText.textContent = "جاري قراءة ملف الـ PDF...";
+      statusText.textContent = "جاري تحميل ملف الـ PDF...";
       extractedText = "";
 
       try {
         const buffer = await file.arrayBuffer();
-        const pdf = await pdfjsLib.getDocument({ data: buffer }).promise;
-        for (let i = 1; i <= pdf.numPages; i++) {
-          const page = await pdf.getPage(i);
-          const content = await page.getTextContent();
-          const pageText = content.items.map((it) => it.str).join(" ");
-          extractedText += `
---- صفحة ${i} ---
-${pageText}`;
-        }
-        rawTextEl.textContent = extractedText.trim() || "الملف صور فقط بدون نص قابل للنسخ.";
-        statusText.textContent = `تم قراءة ${pdf.numPages} صفحة.`;
+        pdfDoc = await pdfjsLib.getDocument({ data: buffer }).promise;
+        totalPages = pdfDoc.numPages;
+        fromPageInput.max = totalPages;
+        toPageInput.max = totalPages;
+        fromPageInput.value = 1;
+        toPageInput.value = Math.min(10, totalPages);
+        pageInfo.textContent = `إجمالي الصفحات: ${totalPages}`;
+        await updateDisplayedRange();
       } catch (err) {
         statusText.textContent = "حصل خطأ أثناء قراءة الملف.";
       }
     };
 
+    fromPageInput.onchange = updateDisplayedRange;
+    toPageInput.onchange = updateDisplayedRange;
+
+    function splitIntoChunks(text, maxChars = 14000) {
+      const chunks = [];
+      for (let i = 0; i < text.length; i += maxChars) {
+        chunks.push(text.slice(i, i + maxChars));
+      }
+      return chunks;
+    }
+
+    async function callGemini(apiKey, prompt) {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: prompt }] }]
+          })
+        }
+      );
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error?.message || "فشل الاتصال بـ Gemini");
+      }
+      return data.candidates?.[0]?.content?.parts?.[0]?.text || "لم يتم إرجاع نص.";
+    }
+
     processBtn.onclick = async () => {
       const apiKey = (localStorage.getItem("mobasset_gemini_key") || apiKeyInput.value).trim();
       if (!apiKey) return alert("من فضلك احفظ مفتاح Gemini API أولاً.");
       if (!extractedText.trim()) return alert("ارفع ملف PDF فيه نص أولاً.");
-
-      statusText.textContent = "جاري المعالجة والشرح بالذكاء الاصطناعي...";
-      aiResultEl.textContent = "لحظات...";
 
       const modeInstructions = {
         merge_qa:
@@ -252,36 +325,38 @@ ${pageText}`;
           "استخرج أهم النقاط والمصطلحات والملخصات المهمة للامتحان بشكل منظم."
       };
 
-      const prompt = `
-أنت مساعد تعليمي ذكي.
-المطلوب: ${modeInstructions[modeSelect.value]}
-أسلوب الكتابة: ${styleSelect.value}.
-رتب الإجابة بوضوح باللغة العربية.
-
-النص:
-${extractedText.slice(0, 30000)}
-      `.trim();
+      const chunks = splitIntoChunks(extractedText, 14000);
+      let fullReply = "";
+      aiResultEl.textContent = "";
 
       try {
-        const res = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(apiKey)}`,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              contents: [{ parts: [{ text: prompt }] }]
-            })
-          }
-        );
-        const data = await res.json();
-        if (!res.ok) {
-          throw new Error(data.error?.message || "فشل الاتصال بـ Gemini");
+        for (let idx = 0; idx < chunks.length; idx++) {
+          statusText.textContent = `جاري معالجة الجزء ${idx + 1} من ${chunks.length}...`;
+          const prompt = `
+أنت مساعد تعليمي ذكي.
+المطلوب: ${modeInstructions[modeSelect.value]}
+أسلوب اللغة والشرح: ${styleSelect.value}.
+إذا كان الأسلوب عربي وإنجليزي معاً، قدّم لكل فكرة أو سؤال الشرح العربي ثم الشرح/الترجمة الإنجليزية بوضوح ومرتباً.
+
+النص (الجزء ${idx + 1} من ${chunks.length}):
+${chunks[idx]}
+          `.trim();
+
+          const partReply = await callGemini(apiKey, prompt);
+          fullReply += (chunks.length > 1 ? `
+=== الجزء ${idx + 1} ===
+
+` : "") + partReply + "
+";
+          aiResultEl.textContent = fullReply.trim();
         }
-        const reply =
-          data.candidates?.[0]?.content?.parts?.[0]?.text || "لم يتم إرجاع نص.";
-        aiResultEl.textContent = reply;
+
         statusText.textContent = "تم الشرح بنجاح!";
-        saveToHistory(currentFileName || "ملف PDF", extractedText, reply);
+        saveToHistory(
+          `${currentFileName || "ملف PDF"} (صـ ${fromPageInput.value}-${toPageInput.value})`,
+          extractedText,
+          fullReply.trim()
+        );
       } catch (err) {
         aiResultEl.textContent = "خطأ: " + err.message;
         statusText.textContent = "حدث خطأ أثناء الشرح.";
