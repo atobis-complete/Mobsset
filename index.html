@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>مُبسِّط — شرح ودمج ملفات PDF</title>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@500;700;800&family=IBM+Plex+Sans+Arabic:wght@400;500;600&display=swap" rel="stylesheet" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <style>
+    :root {
+      --bg: #F8FAFC;
+      --card: #FFFFFF;
+      --text: #0F172A;
+      --muted: #64748B;
+      --primary: #4F46E5;
+      --accent: #10B981;
+      --border: #E2E8F0;
+    }
+    body.dark {
+      --bg: #0F172A;
+      --card: #1E293B;
+      --text: #F8FAFC;
+      --muted: #94A3B8;
+      --primary: #38BDF8;
+      --accent: #34D399;
+      --border: #334155;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'IBM Plex Sans Arabic', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 16px;
+      transition: 0.2s;
+    }
+    h1, h2, h3, button { font-family: 'Cairo', sans-serif; }
+    .container { max-width: 1100px; margin: auto; }
+    header {
+      display: flex; justify-content: space-between; align-items: center;
+      background: var(--card); border: 1px solid var(--border);
+      padding: 12px 16px; border-radius: 16px; margin-bottom: 16px;
+    }
+    .brand { font-weight: 800; font-size: 20px; color: var(--primary); }
+    .controls { display: flex; gap: 8px; }
+    button, select, input {
+      font-family: inherit; border-radius: 10px; border: 1px solid var(--border);
+      padding: 8px 12px; background: var(--bg); color: var(--text); font-size: 14px;
+    }
+    button { cursor: pointer; font-weight: 700; }
+    .btn-primary { background: var(--primary); color: #fff; border: none; }
+    body.dark .btn-primary { color: #0F172A; }
+    .panel {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 18px; padding: 18px; margin-bottom: 16px;
+    }
+    .grid { display: grid; grid-template-columns: 1fr; gap: 16px; }
+    @media (min-width: 850px) { .grid { grid-template-columns: 1fr 1fr; } }
+    .box {
+      white-space: pre-wrap; line-height: 1.8; max-height: 420px;
+      overflow-y: auto; background: var(--bg); padding: 14px;
+      border-radius: 12px; border: 1px solid var(--border); margin-top: 10px;
+    }
+    .history-list { display: none; margin-bottom: 16px; }
+    .history-item {
+      padding: 10px; border-bottom: 1px solid var(--border);
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    }
+    .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 12px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="brand">مُبسِّط</div>
+      <div class="controls">
+        <button id="menuBtn" title="ملفاتي السابقة">☰</button>
+        <button id="themeBtn">فاتح / غامق</button>
+      </div>
+    </header>
+
+    <div id="historyPanel" class="panel history-list">
+      <h3>ملفاتي السابقة</h3>
+      <div id="historyItems"></div>
+    </div>
+
+    <div class="panel">
+      <h3>1. مفتاح Gemini API (يتحفظ في متصفحك فقط)</h3>
+      <div class="row">
+        <input type="password" id="apiKeyInput" placeholder="ألصق مفتاح AIza..." style="flex:1; min-width:220px;" />
+        <button id="saveKeyBtn" class="btn-primary">حفظ المفتاح</button>
+        <span id="keyStatus" style="color:var(--accent); font-size:13px;"></span>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h3>2. ارفع ملف PDF واختر طريقة الشرح</h3>
+      <div class="row">
+        <input type="file" id="pdfInput" accept="application/pdf" />
+        <select id="modeSelect">
+          <option value="merge_qa">دمج السؤال والجواب في شرح مترابط</option>
+          <option value="simple">شرح مبسط ومنظم</option>
+          <option value="exam">زتونة الامتحان وأهم النقاط</option>
+        </select>
+        <select id="styleSelect">
+          <option value="عامية مصرية بسيطة">بالعامية المصرية</option>
+          <option value="عربية فصحى سهلة">بالفصحى السهلة</option>
+          <option value="نقاط مختصرة">نقاط مختصرة</option>
+        </select>
+        <button id="processBtn" class="btn-primary">اشرح الآن</button>
+      </div>
+      <div id="statusText" style="margin-top:10px; color:var(--muted); font-size:14px;"></div>
+    </div>
+
+    <div class="grid">
+      <div class="panel">
+        <h3>النص المستخرج من الـ PDF</h3>
+        <div id="rawText" class="box">ارفع ملف PDF ليظهر النص هنا...</div>
+      </div>
+      <div class="panel">
+        <h3>الشرح / الدمج الذكي</h3>
+        <div class="row" style="margin-top:6px;">
+          <button id="copyResultBtn">نسخ الشرح</button>
+        </div>
+        <div id="aiResult" class="box">النتيجة هتظهر هنا بعد الضغط على "اشرح الآن"...</div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    pdfjsLib.GlobalWorkerOptions.workerSrc =
+      "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+
+    const apiKeyInput = document.getElementById("apiKeyInput");
+    const saveKeyBtn = document.getElementById("saveKeyBtn");
+    const keyStatus = document.getElementById("keyStatus");
+    const themeBtn = document.getElementById("themeBtn");
+    const menuBtn = document.getElementById("menuBtn");
+    const historyPanel = document.getElementById("historyPanel");
+    const historyItems = document.getElementById("historyItems");
+    const pdfInput = document.getElementById("pdfInput");
+    const modeSelect = document.getElementById("modeSelect");
+    const styleSelect = document.getElementById("styleSelect");
+    const processBtn = document.getElementById("processBtn");
+    const statusText = document.getElementById("statusText");
+    const rawTextEl = document.getElementById("rawText");
+    const aiResultEl = document.getElementById("aiResult");
+    const copyResultBtn = document.getElementById("copyResultBtn");
+
+    let extractedText = "";
+    let currentFileName = "";
+
+    if (localStorage.getItem("mobasset_theme") === "dark") {
+      document.body.classList.add("dark");
+    }
+    themeBtn.onclick = () => {
+      document.body.classList.toggle("dark");
+      localStorage.setItem(
+        "mobasset_theme",
+        document.body.classList.contains("dark") ? "dark" : "light"
+      );
+    };
+
+    const savedKey = localStorage.getItem("mobasset_gemini_key");
+    if (savedKey) {
+      apiKeyInput.value = savedKey;
+      keyStatus.textContent = "المفتاح محفوظ";
+    }
+
+    saveKeyBtn.onclick = () => {
+      const k = apiKeyInput.value.trim();
+      if (!k) return alert("اكتب المفتاح الأول");
+      localStorage.setItem("mobasset_gemini_key", k);
+      keyStatus.textContent = "تم الحفظ في متصفحك";
+    };
+
+    menuBtn.onclick = () => {
+      historyPanel.style.display =
+        historyPanel.style.display === "block" ? "none" : "block";
+      renderHistory();
+    };
+
+    function renderHistory() {
+      const list = JSON.parse(localStorage.getItem("mobasset_history") || "[]");
+      if (!list.length) {
+        historyItems.innerHTML = "<p style='padding:10px;color:var(--muted)'>لا توجد ملفات محفوظة بعد.</p>";
+        return;
+      }
+      historyItems.innerHTML = "";
+      list.forEach((item) => {
+        const div = document.createElement("div");
+        div.className = "history-item";
+        div.innerHTML = `<span><b>${item.name}</b></span>`;
+        const openBtn = document.createElement("button");
+        openBtn.textContent = "فتح";
+        openBtn.onclick = () => {
+          currentFileName = item.name;
+          rawTextEl.textContent = item.raw || "";
+          aiResultEl.textContent = item.result || "";
+          extractedText = item.raw || "";
+          historyPanel.style.display = "none";
+        };
+        div.appendChild(openBtn);
+        historyItems.appendChild(div);
+      });
+    }
+
+    function saveToHistory(name, raw, result) {
+      const list = JSON.parse(localStorage.getItem("mobasset_history") || "[]");
+      list.unshift({ name, raw, result, date: new Date().toLocaleString("ar-EG") });
+      localStorage.setItem("mobasset_history", JSON.stringify(list.slice(0, 15)));
+    }
+
+    pdfInput.onchange = async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      currentFileName = file.name;
+      statusText.textContent = "جاري قراءة ملف الـ PDF...";
+      extractedText = "";
+
+      try {
+        const buffer = await file.arrayBuffer();
+        const pdf = await pdfjsLib.getDocument({ data: buffer }).promise;
+        for (let i = 1; i <= pdf.numPages; i++) {
+          const page = await pdf.getPage(i);
+          const content = await page.getTextContent();
+          const pageText = content.items.map((it) => it.str).join(" ");
+          extractedText += `\n--- صفحة ${i} ---\n${pageText}`;
+        }
+        rawTextEl.textContent = extractedText.trim() || "الملف صور فقط بدون نص قابل للنسخ.";
+        statusText.textContent = `تم قراءة ${pdf.numPages} صفحة.`;
+      } catch (err) {
+        statusText.textContent = "حصل خطأ أثناء قراءة الملف.";
+      }
+    };
+
+    processBtn.onclick = async () => {
+      const apiKey = (localStorage.getItem("mobasset_gemini_key") || apiKeyInput.value).trim();
+      if (!apiKey) return alert("من فضلك احفظ مفتاح Gemini API أولاً.");
+      if (!extractedText.trim()) return alert("ارفع ملف PDF فيه نص أولاً.");
+
+      statusText.textContent = "جاري المعالجة والشرح بالذكاء الاصطناعي...";
+      aiResultEl.textContent = "لحظات...";
+
+      const modeInstructions = {
+        merge_qa:
+          "إذا كان النص يحتوي على أسئلة وأجوبة أو اختيارات، ادمج كل سؤال وإجابته وأعد صياغتهم في فقرات شرح مترابطة ومفهومة بدون ترك سؤال معلق.",
+        simple:
+          "اشرح وبسّط محتوى النص بعناوين واضحة وأسلوب سهل ومباشر.",
+        exam:
+          "استخرج أهم النقاط والمصطلحات والملخصات المهمة للامتحان بشكل منظم."
+      };
+
+      const prompt = `
+أنت مساعد تعليمي ذكي.
+المطلوب: ${modeInstructions[modeSelect.value]}
+أسلوب الكتابة: ${styleSelect.value}.
+رتب الإجابة بوضوح باللغة العربية.
+
+النص:
+${extractedText.slice(0, 30000)}
+      `.trim();
+
+      try {
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: prompt }] }]
+            })
+          }
+        );
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.error?.message || "فشل الاتصال بـ Gemini");
+        }
+        const reply =
+          data.candidates?.[0]?.content?.parts?.[0]?.text || "لم يتم إرجاع نص.";
+        aiResultEl.textContent = reply;
+        statusText.textContent = "تم الشرح بنجاح!";
+        saveToHistory(currentFileName || "ملف PDF", extractedText, reply);
+      } catch (err) {
+        aiResultEl.textContent = "خطأ: " + err.message;
+        statusText.textContent = "حدث خطأ أثناء الشرح.";
+      }
+    };
+
+    copyResultBtn.onclick = () => {
+      navigator.clipboard?.writeText(aiResultEl.textContent);
+      copyResultBtn.textContent = "تم النسخ ✓";
+      setTimeout(() => (copyResultBtn.textContent = "نسخ الشرح"), 1500);
+    };
+  </script>
+</body>
+</html>
